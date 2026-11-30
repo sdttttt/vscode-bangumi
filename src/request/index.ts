@@ -42,6 +42,7 @@ export interface BangumiApi {
      * Bangumi 每日放送，收录更全但没有播出时刻。
      *
      * 该来源不可用时会回退到 B 站数据，返回的 `source` 因此可能是 `bilibili`。
+     * 「不可用」指请求失败且没有七天内的落盘副本：副本还在时照样返回 Bangumi 的数据。
      */
     getBgmTvSchedule(): Promise<WeeklySchedule | undefined>;
 }
@@ -76,6 +77,9 @@ export function createBangumiApi(
 
     /**
      * 拉取 Bangumi 每日放送并上报结果。
+     *
+     * 请求失败时实现会退回落盘副本（七天之内），这种情形照样算可用：有数据
+     * 可看就不必回退，更不该停摆。副本过期后才上报失败，由调用处回退到 B 站。
      */
     const loadBgmTv = async (): Promise<WeeklySchedule | undefined> => {
         const days = await sources.bgmtv.getCalendar();

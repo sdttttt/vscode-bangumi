@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "vscode";
 import { COMMAND_IDS } from "@/commands";
+import { createKeyValueStoreStub } from "@/test/mocks/ports";
 
 const reminder = {
     start: vi.fn(() => Promise.resolve()),
@@ -49,6 +50,7 @@ function makeContext(): ExtensionContext {
     return {
         extensionPath: "/extension",
         subscriptions: [],
+        globalState: createKeyValueStoreStub().store,
     } as unknown as ExtensionContext;
 }
 

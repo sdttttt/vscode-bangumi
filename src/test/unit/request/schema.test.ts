@@ -5,7 +5,7 @@ import {
     isSuccess,
     isValidBangumisRequest,
 } from "@/request/bilibili/schema";
-import { isValidCalendar } from "@/request/bgmtv/schema";
+import { isStoredCalendar, isValidCalendar } from "@/request/bgmtv/schema";
 import { bgmCalendar, bgmCalendarDay } from "@/test/mocks/fixtures/bgm";
 import { bangumisData } from "@/test/mocks/fixtures/bangumi";
 
@@ -123,4 +123,36 @@ describe("isValidCalendar", () => {
         expect(isValidCalendar([null, bgmCalendarDay()])).toBe(true);
         expect(isValidCalendar([null, undefined])).toBe(false);
     });
+});
+
+describe("isStoredCalendar", () => {
+    it("accepts a fetch time with a usable calendar", () => {
+        expect(
+            isStoredCalendar({
+                fetchedAt: 1_700_000_000_000,
+                days: bgmCalendar(),
+            })
+        ).toBe(true);
+    });
+
+    it("rejects a value without a fetch time", () => {
+        expect(isStoredCalendar({ days: bgmCalendar() })).toBe(false);
+    });
+
+    it("rejects a fetch time that is not a number", () => {
+        expect(
+            isStoredCalendar({ fetchedAt: "recently", days: bgmCalendar() })
+        ).toBe(false);
+    });
+
+    it("rejects a calendar without a usable day", () => {
+        expect(isStoredCalendar({ fetchedAt: 1, days: [] })).toBe(false);
+    });
+
+    it.each([[null], [undefined], ["cached"]])(
+        "rejects %j without throwing",
+        value => {
+            expect(isStoredCalendar(value)).toBe(false);
+        }
+    );
 });

@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import type { Availability, SourceHealth, SourceName } from "@/availability";
 import type { Commands, CommandId } from "@/commands";
 import type { Notifier } from "@/notifier";
+import type { KeyValueStore } from "@/request/bgmtv/api";
 
 /**
  * Notifier 替身，记录扩展本应展示的内容。
@@ -167,4 +168,40 @@ export function createAvailabilityStub(down = false): AvailabilityStub {
  */
 export function healthOf(bangumi: boolean, bilibili: boolean): SourceHealth {
     return { bangumi, bilibili };
+}
+
+/**
+ * 键值存储替身，即 `context.globalState` 的最小复刻：读回写入的内容，
+ * `update` 传 `undefined` 表示删除。
+ *
+ * @author sdttttt
+ */
+export interface KeyValueStoreStub {
+    readonly get: ReturnType<typeof vi.fn<KeyValueStore["get"]>>;
+    readonly update: ReturnType<typeof vi.fn<KeyValueStore["update"]>>;
+    /** 已落盘的内容；用例可以直接写入，表达「上一个会话留下的副本」。 */
+    readonly values: Map<string, unknown>;
+    /** 该替身作为 `KeyValueStore` 使用。 */
+    readonly store: KeyValueStore;
+}
+
+/**
+ * 创建键值存储替身。
+ *
+ * @author sdttttt
+ */
+export function createKeyValueStoreStub(): KeyValueStoreStub {
+    const values = new Map<string, unknown>();
+
+    const get = vi.fn((key: string): unknown => values.get(key));
+    const update = vi.fn((key: string, value: unknown): Promise<void> => {
+        if (undefined === value) {
+            values.delete(key);
+        } else {
+            values.set(key, value);
+        }
+        return Promise.resolve();
+    });
+
+    return { get, update, values, store: { get, update } };
 }

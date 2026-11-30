@@ -52,10 +52,14 @@ function createSession(
         week: useCache(60),
         calendar: useCache(3600),
     };
-    /* 两个来源由组合根装配：提醒拿 B 站实现，视图拿统一端口。 */
+    /*
+     * 两个来源由组合根装配：提醒拿 B 站实现，视图拿统一端口。
+     * 只有 Bangumi 落盘：它不稳定，请求失败时要有上一次的数据顶上；
+     * B 站是回退的终点，不落盘。
+     */
     const sources: Sources = {
         bilibili: createBilibiliApi(caches, notifier),
-        bgmtv: createBgmTvApi(caches),
+        bgmtv: createBgmTvApi(caches, context.globalState),
     };
 
     /*

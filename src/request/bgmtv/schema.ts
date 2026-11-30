@@ -126,3 +126,39 @@ export function isUsableCalendarDay(day: unknown): day is BgmCalendarDay {
 export function isValidCalendar(days: unknown): days is Array<BgmCalendarDay> {
     return Array.isArray(days) && days.some(isUsableCalendarDay);
 }
+
+/**
+ * 落盘的每日放送：上一次成功的响应与它的抓取时刻。
+ *
+ * 只在请求失败时读回，用来顶替这一次没能拿到的数据；`days` 与会话缓存里的
+ * 内容一致，已经滤掉了不可用的天。
+ *
+ * @export
+ * @interface StoredCalendar
+ * @author sdttttt
+ */
+export interface StoredCalendar {
+    /** 抓取时刻，毫秒时间戳。 */
+    fetchedAt: number;
+    days: Array<BgmCalendarDay>;
+}
+
+/**
+ * 读回的值是否为可用的落盘副本。
+ *
+ * 存储里的内容按 `unknown` 对待：它可能是旧版本写入的形状，也可能在写入途中
+ * 损坏，因此抓取时刻与数据都要重新核对。
+ *
+ * @param value 从存储里读回的内容
+ * @returns 形状完好时返回 true
+ * @author sdttttt
+ */
+export function isStoredCalendar(value: unknown): value is StoredCalendar {
+    if (undefined === value || null === value) {
+        return false;
+    }
+
+    const entry = value as { fetchedAt?: unknown; days?: unknown };
+
+    return "number" === typeof entry.fetchedAt && isValidCalendar(entry.days);
+}
