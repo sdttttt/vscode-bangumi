@@ -5,17 +5,19 @@
 
 version: 2
 updates:
-    - package-ecosystem: "npm"
+    # `bun` is the ecosystem for the text-based `bun.lock`. The `npm` updater
+    # refuses to touch that lockfile, so every weekly run failed while it was set.
+    - package-ecosystem: "bun"
       directory: "/"
       assignees:
           - "sdttttt"
       schedule:
           interval: "weekly"
-          # Check for npm updates on Sundays
+          # Check for bun updates on Sundays
           day: "sunday"
       # One pull request per week instead of one per package.
       groups:
-          npm:
+          bun:
               patterns: ["*"]
       ignore:
           # Must stay `<= engines.vscode`, which `vsce package` enforces, so it

@@ -30,6 +30,7 @@
 发布由 `.github/workflows/release.yml` 在推送 `v*` 标签时触发：先以 `workflow_call` 复用 `build.yml`（完整校验 + 产出 VSIX），再下载**同一份**产物推送到 VS Code Marketplace、Open VSX 与 GitHub Release。三处发布共用一份 VSIX，产物不会互相漂移。
 
 - 依赖安装统一走 `.github/actions/setup` 复合 action：Bun 版本取自 `package.json#packageManager`（`oven-sh/setup-bun` 默认就读这个字段），依赖下载缓存走 `actions/cache`（键在 `bun.lock` 上）。CI 不安装 Node.js。
+- 依赖的每周升级由 `.github/dependabot.yml` 提 PR，`package-ecosystem` 必须是 `bun`（对应文本格式的 `bun.lock`）：写成 `npm` 时 npm 更新器改不了 `bun.lock`，每周的运行会整体失败。依赖与 `github-actions` 各合成一个 PR（`groups`）；`@types/vscode` 在忽略列表里，随 `engines.vscode` 手动升。
 - 版本以 `package.json` 为准：标签去掉 `v` 后必须等于版本号、或以其为前缀（`v2.2.8` 与 `v2.2.8.patch3` 都算 `2.2.8`），否则发布 job 直接失败。
 - 只有 `x.y.z` 形式的版本视为正式版，`v2.3.0.beta.1` 这类会带上 `--pre-release`。
 - 发布不需要任何 PAT secret：`vsce` / `ovsx` 均以 `--oidc` 走 OpenID Connect 可信发布（工作流持有 `id-token: write`），全程没有令牌，也不要按旧文档往仓库里补 `VSCE_PAT` / `OVSX_PAT`。
