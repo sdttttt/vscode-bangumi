@@ -29,6 +29,14 @@
 
 发布由 `.github/workflows/release.yml` 在推送 `v*` 标签时触发：先以 `workflow_call` 复用 `build.yml`（完整校验 + 产出 VSIX），再下载**同一份**产物推送到 VS Code Marketplace、Open VSX 与 GitHub Release。三处发布共用一份 VSIX，产物不会互相漂移。
 
+常规发版不手动改任何文件：触发 `.github/workflows/prepare.yml`（`gh workflow run prepare.yml -f version=x.y.z` 或在 Actions 页面点 Run workflow）。它调用 `scripts/prepare.ts`，用 git-cliff（配置在 [cliff.toml](cliff.toml)）从未发布的提交渲染 `CHANGELOG.md` 的新段落、提升 `package.json` 版本，再以 `github-actions[bot]` 提交 `chore(release): x.y.z`、打上正文为段落正文的附注标签，最后以 `workflow_call` 调用 `release.yml`。git-cliff 只装在 CI（`taiki-e/install-action`，版本写死），本地不依赖。几个要点：
+
+- `GITHUB_TOKEN` 推送的提交与标签不会触发其他 workflow，所以发布必须显式 `workflow_call` 链式调用；被调用方只能收窄权限、不能越过调用方，因此 `prepare.yml` 也要持有 `actions: read` 与 `id-token: write`。
+- `-f dry_run=true` 只把生成的段落写进 run summary，不改动仓库；git-cliff 升级或调整 `cliff.toml` 模板时先跑一次它对比。
+- 脚本对远端已有同名标签会直接失败（不自动移动标签）；要重发先删远端标签再重新触发。
+- 提交类型即 changelog 分组：`feat` → 新增、`fix` → 修复、`perf` / `refactor` → 变更，带 `!` 或 `BREAKING CHANGE:` 页脚的进「重大变更」并置顶；`chore` / `docs` / `test` / `ci` / `build` 等基建提交不进 changelog。用户可见的改动必须用前三类提交，changelog 的质量取决于此。
+- 手动推送 `v*` 标签的发布路径保留，供补丁（`v2.2.8.patch7`）与预发布（`v2.3.0.beta.1`）标签使用——这两类标签不动 `package.json`、复用基础版本的 changelog 段落。
+
 - 依赖安装统一走 `.github/actions/setup` 复合 action：Bun 版本取自 `package.json#packageManager`（`oven-sh/setup-bun` 默认就读这个字段），依赖下载缓存走 `actions/cache`（键在 `bun.lock` 上）。CI 不安装 Node.js。
 - 依赖的每周升级由 `.github/dependabot.yml` 提 PR，`package-ecosystem` 必须是 `bun`（对应文本格式的 `bun.lock`）：写成 `npm` 时 npm 更新器改不了 `bun.lock`，每周的运行会整体失败。依赖与 `github-actions` 各合成一个 PR（`groups`）。忽略列表里有两个：`@types/vscode` 随 `engines.vscode` 手动升；`@types/node` 停在 `^22`，对齐扩展宿主的 Node 运行时，26 的类型里有宿主没有的 API，类型检查查不出来。另外，Dependabot 自带的 Bun 写出的 `bun.lock` 会丢掉平台包的 `libc` 条件：合并它的 PR 之后要在本地用仓库固定的 Bun 跑一次 `bun install`，把锁文件格式还原。
 - 版本以 `package.json` 为准：标签去掉 `v` 后必须等于版本号、或以其为前缀（`v2.2.8` 与 `v2.2.8.patch3` 都算 `2.2.8`），否则发布 job 直接失败。
@@ -51,9 +59,11 @@
 - `src/match/` —— 索引菜单：`filterSpec.ts`（`FilterSpec` 类型与 `valueFilter` 工厂）、`indexList.ts`（`createFilterMenu`，负责 quick pick、标签与提示）、`index.ts`（`FILTERS` 表与 `createIndexCommand`）、其余模块是纯数据描述对象。
 - `src/reminder/` —— 更新提醒：`schedule.ts`（周番数据 → 触发事件，纯函数）、`notice.ts`（事件 → 通知形态，纯函数）、`summary.ts`（当日概览的文案，纯函数）、`ignored.ts`（忽略列表的归一化、去重与按 180 天剪枝，纯函数）、`mute.ts`（「不再提醒」二级菜单的构造与匹配，纯函数）、`scheduler.ts`（`useScheduler`，单定时器，可注入时钟）、`statusBar.ts`（`useStatusBar`，两种形态共用同一个条目）、`index.ts`（`useReminder`，按数据来源在「事件提醒」与「今日概览」之间切换）。
 - `src/availability.ts` —— 两个数据来源的健康状态与恢复探测：`RETRY_DELAYS_MS`（30s → 2min → 10min，之后恒定）、`Availability` 端口（`isDown`/`report`/`onDidChange`）、`useAvailability`（两个来源都被明确上报为失败才停摆，未知不算失败）、`probeOf`（把两个「取数据」函数组合成一次探测）。判定只在内存里，从不写回设置项。
-- `src/utils/` —— 纯函数工具（`strings`、`type`、`file`、`display`、`clock`（UTC+8 日界）、`titles`（通知文案））。
+- `src/utils/` —— 纯函数工具（`strings`、`type`、`file`、`display`、`clock`（UTC+8 日界）、`titles`（通知文案）、`changelog`（发版 changelog 的解析、归一化与插入）。
 - `src/test/` —— 单元测试目录，布局见下方「测试约定」。
 - `resources/` —— 内置插图（`miyagi.jpg`），由宿主通过 `asWebviewUri` 注入给 Webview。加载中、没有数据与「今天」徽标共用这一张图，文件名收在 `src/constants.ts` 的 `MIYAGI` 里；`resources/b2.png` 只给 README 用，已在 `.vscodeignore` 中排除，不随扩展分发。
+- `scripts/` —— 仓库维护脚本（不进扩展包）：`prepare.ts` 在发版时调用 git-cliff 生成 CHANGELOG 段落并提升版本号，跑在 `prepare.yml` 里，只有 CLI 壳（子进程调用、文件 IO、参数解析）；解析与文本变换的纯函数在 `src/utils/changelog.ts`，测试在 `src/test/unit/utils/changelog.test.ts`。CLI 入口被 import 时必须无副作用。
+- `cliff.toml` —— git-cliff 配置（只装在 CI，本地不依赖）：提交类型 → changelog 分组的映射、前缀剥离与段落模板都在这里；`## [版本]` 标题形状被 release.yml 依赖，不能改。
 
 ## 打包约束
 

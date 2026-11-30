@@ -1,0 +1,67 @@
+# git-cliff 配置：把 conventional commits 渲染成 CHANGELOG.md 的单个版本段落。
+# 只在 .github/workflows/prepare.yml 里由 scripts/prepare.ts 调用，本地不依赖。
+# 模板只渲染分组正文，最终段落由 scripts/prepare.ts 归一化：空分组丢弃、
+# 按公认顺序重排、标题行 `## [版本] - 日期` 由脚本按真实版本号重写。
+# release.yml 靠 `## [版本]` 这个形状提取 release notes，不能改动。
+
+[changelog]
+# 只渲染段落本身；文件顶部的中文前言由 scripts/prepare.ts 负责保留。
+header = ""
+footer = ""
+trim = true
+body = """
+{% set breaking = commits | filter(attribute="breaking", value=true) %}
+{% if breaking | length > 0 %}
+### 重大变更
+{% for commit in breaking %}
+- {{ commit.message | split(pat="\\n") | first }}
+{% endfor %}
+
+{% endif %}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group }}
+{% for commit in commits %}
+{% if not commit.breaking %}
+- {{ commit.message | split(pat="\\n") | first }}
+{% endif %}
+{% endfor %}
+
+{% endfor %}
+"""
+
+[git]
+# 严格 conventional commits；不合规范的提交（合并提交等）静默跳过。
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+# 带 BREAKING CHANGE 的提交即使类型是 chore 也不被跳过，进「重大变更」组。
+protect_breaking_commits = true
+# 只认 `vx.y.z` 形式的标签；`v2.2.8.patch7` 这类后缀标签不算发布边界。
+tag_pattern = 'v[0-9]+\.[0-9]+\.[0-9]+$'
+sort_commits = "oldest"
+
+# 公认的 conventional commits → Keep a Changelog 映射：
+# feat → 新增，fix → 修复，perf/refactor → 变更；其余类型不进用户 changelog。
+# 重大变更由模板按 breaking 属性过滤，覆盖 `!` 与 BREAKING CHANGE 页脚两种写法。
+[[git.commit_parsers]]
+message = "^feat"
+group = "新增"
+
+[[git.commit_parsers]]
+message = "^fix"
+group = "修复"
+
+[[git.commit_parsers]]
+message = "^perf|^refactor"
+group = "变更"
+
+[[git.commit_parsers]]
+message = ".*"
+skip = true
+
+# 剥掉 `type(scope): ` 前缀，条目只留中文描述。
+# 注意必须在解析之后（postprocessors）而不是之前（preprocessors）：
+# 先剥前缀会让提交不再符合 conventional 格式，解析阶段整体失败。
+[[git.commit_postprocessors]]
+pattern = '^(?:feat|fix|perf|refactor)(?:\([^)]*\))?!?: '
+replace = ""

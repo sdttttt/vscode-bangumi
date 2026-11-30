@@ -1,9 +1,17 @@
 name: release
 
-# Triggered by a tag such as `v2.3.0`.
+# 两条触发路径：手动推送形如 `v2.3.0` 的标签；或由 prepare.yml 在提交完
+# changelog 并推送标签后以 workflow_call 显式调用（GITHUB_TOKEN 推的标签
+# 不会触发 workflow，只能显式调用）。
 on:
     push:
         tags: ["v*"]
+    workflow_call:
+        inputs:
+            version:
+                description: "要发布的版本号（x.y.z）"
+                required: true
+                type: string
 
 # Two tags pushed in quick succession would otherwise publish concurrently;
 # a release runs to completion before the next one starts.
@@ -31,7 +39,7 @@ jobs:
             artifact: bangumiopen
 
     publish:
-        name: Publish ${{ github.ref_name }}
+        name: Publish ${{ inputs.version || github.ref_name }}
         needs: verify
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -56,17 +64,30 @@ jobs:
             # The same step decides the release channel.
             - name: read version and release channel
               id: version
+              env:
+                  # workflow_call 路径由 prepare.yml 显式传入版本；标签触发路径为空。
+                  caller_version: ${{ inputs.version }}
               run: |
                   set -eu
                   version="$(jq -r '.version' package.json)"
-                  tag="${GITHUB_REF_NAME#v}"
-                  case "$tag" in
-                      "$version" | "$version".* ) ;;
-                      *)
-                          echo "::error::tag v$tag does not belong to package.json version $version"
+                  if [ -n "$caller_version" ]; then
+                      # 由 prepare.yml 调用：package.json 必须已提交到同一版本。
+                      if [ "$caller_version" != "$version" ]; then
+                          echo "::error::dispatch version $caller_version does not match package.json version $version"
                           exit 1
-                          ;;
-                  esac
+                      fi
+                      tag="$version"
+                  else
+                      # 标签触发：标签去掉 v 后必须等于版本号，或以其为前缀。
+                      tag="${GITHUB_REF_NAME#v}"
+                      case "$tag" in
+                          "$version" | "$version".* ) ;;
+                          *)
+                              echo "::error::tag v$tag does not belong to package.json version $version"
+                              exit 1
+                              ;;
+                      esac
+                  fi
                   echo "version=$version" >> "$GITHUB_OUTPUT"
 
                   # A tag that merely repeats the version is a stable release;

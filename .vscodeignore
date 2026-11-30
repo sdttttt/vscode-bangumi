@@ -29,4 +29,5 @@ vite.webview.mts
 vitest.config.mts
 bun.lock
 bunfig.toml
+cliff.toml
 webview/**

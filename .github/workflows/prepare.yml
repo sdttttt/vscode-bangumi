@@ -1,0 +1,115 @@
+name: prepare-release
+
+# 手动触发的发版准备：git-cliff 从未发布的 conventional commits 渲染 CHANGELOG.md
+# 的新段落，提升 package.json 的版本号，以 github-actions[bot] 身份提交并打上
+# 附注标签，最后以 workflow_call 调用 release.yml 完成校验与发布。
+#
+# 之所以不靠标签触发：GITHUB_TOKEN 推送的标签不会触发其他 workflow，
+# 所以发布必须在这里显式链式调用。手动推送 `v*` 标签的入口在 release.yml
+# 原样保留，供补丁（v2.2.8.patch7）与预发布（v2.3.0.beta.1）标签继续使用。
+
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: "要发布的版本号（x.y.z）"
+                required: true
+                type: string
+            dry_run:
+                description: "只预览生成的段落，不改动仓库"
+                required: false
+                type: boolean
+                default: false
+
+# 与 release.yml 共用同一组：连续两次 dispatch 会排队，不会并发发布。
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+# contents: write 用于提交与打标签。被调用方只能收窄权限、不能越过调用方，
+# 所以 release.yml 发布所需的 actions: read 与 id-token: write 必须在这里一并授予。
+permissions:
+    contents: write
+    actions: read
+    id-token: write
+
+env:
+    CI: true
+
+jobs:
+    prepare:
+        name: Prepare ${{ inputs.version }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  ref: master
+                  # git-cliff 需要完整的提交与标签历史。
+                  fetch-depth: 0
+
+            - uses: ./.github/actions/setup
+
+            # 版本固定为验证过 cliff.toml 模板行为的那个；升级时先跑一次
+            # dry_run，对比段落无误后再改。
+            - name: install git-cliff
+              uses: taiki-e/install-action@v2
+              with:
+                  tool: git-cliff@2.14.2
+
+            - name: guard against an existing tag
+              if: ${{ !inputs.dry_run }}
+              env:
+                  version: ${{ inputs.version }}
+              run: |
+                  set -eu
+                  if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+                      echo "::error::远端已有 v$version。要重发请先删除标签（git push origin :refs/tags/v$version），再重新触发本工作流。"
+                      exit 1
+                  fi
+
+            - name: preview the generated section
+              if: ${{ inputs.dry_run }}
+              env:
+                  version: ${{ inputs.version }}
+              run: |
+                  set -euo pipefail
+                  bun scripts/prepare.ts "$version" --dry-run | tee "$GITHUB_STEP_SUMMARY"
+
+            - name: generate the changelog section
+              if: ${{ !inputs.dry_run }}
+              env:
+                  version: ${{ inputs.version }}
+              run: bun scripts/prepare.ts "$version"
+
+            - name: commit and push
+              if: ${{ !inputs.dry_run }}
+              env:
+                  version: ${{ inputs.version }}
+              run: |
+                  set -eu
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add CHANGELOG.md package.json
+                  git commit -m "chore(release): $version"
+                  git push origin HEAD:master
+
+            - name: create and push the annotated tag
+              if: ${{ !inputs.dry_run }}
+              env:
+                  version: ${{ inputs.version }}
+              run: |
+                  set -eu
+                  notes="$(mktemp)"
+                  bun scripts/prepare.ts --tag-message "$version" > "$notes"
+                  test -s "$notes"
+                  git tag -a "v$version" -F "$notes"
+                  rm -f "$notes"
+                  git push origin "refs/tags/v$version"
+
+    release:
+        if: ${{ !inputs.dry_run }}
+        needs: prepare
+        uses: ./.github/workflows/release.yml
+        with:
+            version: ${{ inputs.version }}
